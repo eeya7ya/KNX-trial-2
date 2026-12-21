@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The site runs as one Cloudflare Worker built by @opennextjs/cloudflare.
+  "name": "knx-jordan-club",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "knx-jordan-club"
+    }
+  ],
+  "observability": { "enabled": true },
+  // Plain settings. Secrets (DATABASE_URL, ADMIN_PASSWORD, RESEND_API_KEY,
+  // R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, ...) are stored with
+  // `wrangler secret put`, never in this file.
+  "vars": {
+    "NEXT_PUBLIC_SITE_URL": "https://knx-jordan-club.com"
+  }
+}

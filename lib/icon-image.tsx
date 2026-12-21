@@ -1,6 +1,5 @@
 import { ImageResponse } from "next/og";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { publicPngDataUrl } from "@/lib/public-file";
 
 /**
  * public/KNX_logo.svg.png is 1920 x 916 — a ~2.1:1 lockup. Dropped whole into a
@@ -25,8 +24,7 @@ const LETTERS_H = LETTERS_BOTTOM - LETTERS_TOP + 1;
 let cachedLogo: string | null = null;
 async function logoDataUrl(): Promise<string> {
   if (cachedLogo) return cachedLogo;
-  const buf = await readFile(join(process.cwd(), "public", "KNX_logo.svg.png"));
-  cachedLogo = `data:image/png;base64,${buf.toString("base64")}`;
+  cachedLogo = await publicPngDataUrl("KNX_logo.svg.png");
   return cachedLogo;
 }
 

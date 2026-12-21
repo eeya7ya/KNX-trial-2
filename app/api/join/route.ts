@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { ensureSchema, sql } from "@/lib/db";
 import { notifyAdmin, sendAutoReply } from "@/lib/email";
 
-export const runtime = "edge";
+export const runtime = "nodejs";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Optional leading +, then digits separated by spaces, dashes, dots, or

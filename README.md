@@ -2,8 +2,9 @@
 
 Bilingual (Arabic-default, English-switchable) website for the Jordanian KNX
 Club. Built with Next.js 15 (App Router) + React 19 + Tailwind CSS v4, with a
-Neon serverless Postgres backend for membership signups. Designed to deploy on
-Vercel.
+Neon serverless Postgres backend for membership signups. Hosted on Cloudflare
+Workers through the OpenNext adapter (`@opennextjs/cloudflare`); the same code
+still builds and runs on any Node host (Vercel, `next start`).
 
 ## Stack
 
@@ -12,6 +13,8 @@ Vercel.
 - Tailwind CSS v4 (CSS-first config via `@theme`, `rtl:` variants)
 - `next/font` (Cairo for Arabic, Inter for English)
 - `@neondatabase/serverless` (HTTP driver, edge-compatible)
+- `aws4fetch` for R2 uploads (S3 API signed with Web Crypto)
+- `@opennextjs/cloudflare` + `wrangler` for the Cloudflare build and deploy
 - TypeScript 5
 
 ## i18n
@@ -88,10 +91,30 @@ The admin UI provides an "Upload to R2" button next to each media URL field;
 the file is sent to `/api/admin/upload` (admin-cookie protected), uploaded to
 R2 server-side, and the resulting public URL is filled into the field.
 
-## Deploy to Vercel
+## Deploy to Cloudflare Workers
 
-1. Create a Neon project and copy the pooled connection string.
-2. Push this repo and import it into Vercel.
-3. Add `DATABASE_URL`, `ADMIN_PASSWORD`, and the `R2_*` vars in
-   Project → Settings → Environment Variables.
-4. Deploy. `/api/join` runs on the Edge runtime via Neon's HTTP driver.
+The site is one Worker named `knx-jordan-club`, configured in
+`wrangler.jsonc`. The data does not live in the Worker: members,
+news and the rest stay in Neon, media stays in R2.
+
+```bash
+npm run preview   # build, then run the Worker locally in workerd
+npm run deploy    # build, then upload to Cloudflare
+```
+
+Secrets are stored on the Worker, never in the repo:
+
+```bash
+npx wrangler secret put DATABASE_URL
+```
+
+The full list: `DATABASE_URL`, `ADMIN_PASSWORD`, `RESEND_API_KEY`,
+`RESEND_FROM`, `ADMIN_EMAIL`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
+`R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_BASE_URL` (optional:
+`R2_ENDPOINT`, `EMAIL_LOGO_URL`). `NEXT_PUBLIC_SITE_URL` is a plain var in
+`wrangler.jsonc`. For local `npm run preview`, put test values in `.dev.vars`
+(git-ignored).
+
+Nothing reads the disk at runtime (Workers have none): files in `public/` that
+server code needs are read through `lib/public-file.ts`, which uses the
+Worker's `ASSETS` binding and falls back to disk on Node.

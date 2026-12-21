@@ -1,5 +1,8 @@
-import { S3Client, PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { AwsClient } from "aws4fetch";
+
+// R2 is reached through its S3-compatible API, signed with aws4fetch: plain
+// fetch + Web Crypto, so the same code runs on Cloudflare Workers, on Node and
+// in the browser-style runtimes without the weight of the AWS SDK.
 
 type R2Config = {
   endpoint: string;
@@ -9,7 +12,7 @@ type R2Config = {
   publicBaseUrl: string;
 };
 
-let cached: { config: R2Config; client: S3Client } | null = null;
+let cached: { config: R2Config; client: AwsClient } | null = null;
 
 function deriveEndpoint(): string | undefined {
   const explicit = process.env.R2_ENDPOINT;
@@ -50,19 +53,25 @@ function readConfig(): R2Config {
 function getClient() {
   if (cached) return cached;
   const config = readConfig();
-  const client = new S3Client({
+  const client = new AwsClient({
+    accessKeyId: config.accessKeyId,
+    secretAccessKey: config.secretAccessKey,
+    service: "s3",
     region: "auto",
-    endpoint: config.endpoint,
-    forcePathStyle: true,
-    credentials: {
-      accessKeyId: config.accessKeyId,
-      secretAccessKey: config.secretAccessKey,
-    },
-    requestChecksumCalculation: "WHEN_REQUIRED",
-    responseChecksumValidation: "WHEN_REQUIRED",
   });
   cached = { config, client };
   return cached;
+}
+
+/** Path-style object URL: <endpoint>/<bucket>/<key>, each key segment escaped. */
+function objectUrl(config: R2Config, key: string): string {
+  const path = key.split("/").map(encodeURIComponent).join("/");
+  return `${config.endpoint}/${encodeURIComponent(config.bucket)}/${path}`;
+}
+
+async function failure(action: string, res: Response): Promise<Error> {
+  const detail = (await res.text().catch(() => "")).slice(0, 300);
+  return new Error(`R2 ${action} failed (${res.status})${detail ? `: ${detail}` : ""}`);
 }
 
 export type UploadKind = "image" | "video" | "file";
@@ -106,21 +115,22 @@ export async function uploadToR2(args: {
 }): Promise<{ key: string; url: string }> {
   const { config, client } = getClient();
   const key = buildObjectKey(args.kind, args.filename);
-  await client.send(
-    new PutObjectCommand({
-      Bucket: config.bucket,
-      Key: key,
-      Body: args.body,
-      ContentType: args.contentType || "application/octet-stream",
-      CacheControl: "public, max-age=31536000, immutable",
-    }),
-  );
+  const res = await client.fetch(objectUrl(config, key), {
+    method: "PUT",
+    body: args.body as unknown as BodyInit,
+    headers: {
+      "Content-Type": args.contentType || "application/octet-stream",
+      "Cache-Control": "public, max-age=31536000, immutable",
+    },
+  });
+  if (!res.ok) throw await failure("upload", res);
   return { key, url: `${config.publicBaseUrl}/${key}` };
 }
 
 export async function deleteFromR2(key: string): Promise<void> {
   const { config, client } = getClient();
-  await client.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key }));
+  const res = await client.fetch(objectUrl(config, key), { method: "DELETE" });
+  if (!res.ok && res.status !== 404) throw await failure("delete", res);
 }
 
 export async function getPresignedUploadUrl(args: {
@@ -130,13 +140,15 @@ export async function getPresignedUploadUrl(args: {
 }): Promise<{ key: string; uploadUrl: string; publicUrl: string }> {
   const { config, client } = getClient();
   const key = buildObjectKey(args.kind, args.filename);
-  const command = new PutObjectCommand({
-    Bucket: config.bucket,
-    Key: key,
-    ContentType: args.contentType || "application/octet-stream",
+  // A query-signed PUT the browser can use directly for ten minutes. The
+  // browser sends its own Content-Type, which R2 stores on the object.
+  const url = new URL(objectUrl(config, key));
+  url.searchParams.set("X-Amz-Expires", String(60 * 10));
+  const signed = await client.sign(url.toString(), {
+    method: "PUT",
+    aws: { signQuery: true },
   });
-  const uploadUrl = await getSignedUrl(client, command, { expiresIn: 60 * 10 });
-  return { key, uploadUrl, publicUrl: `${config.publicBaseUrl}/${key}` };
+  return { key, uploadUrl: signed.url, publicUrl: `${config.publicBaseUrl}/${key}` };
 }
 
 export function r2ConfigError(): string | null {

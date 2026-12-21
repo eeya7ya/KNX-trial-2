@@ -1,4 +1,4 @@
-import { neon } from "@neondatabase/serverless";
+import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import {
   isClockTime,
   isEventKind,
@@ -7,11 +7,22 @@ import {
   type CalendarEvent,
 } from "./events";
 
-if (!process.env.DATABASE_URL) {
-  throw new Error("DATABASE_URL is not set");
+let client: NeonQueryFunction<false, false> | null = null;
+
+// The client is made on the first query, not when this module loads: the build
+// (next build, on Vercel or Cloudflare) imports every route without a database
+// to talk to, and on Cloudflare Workers the secrets are only in process.env
+// once a request is being served.
+function getClient(): NeonQueryFunction<false, false> {
+  if (client) return client;
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("DATABASE_URL is not set");
+  client = neon(url);
+  return client;
 }
 
-export const sql = neon(process.env.DATABASE_URL);
+export const sql = ((strings: TemplateStringsArray, ...values: unknown[]) =>
+  getClient()(strings, ...values)) as NeonQueryFunction<false, false>;
 
 let schemaReady: Promise<void> | null = null;
 

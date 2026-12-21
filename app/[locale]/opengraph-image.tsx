@@ -1,6 +1,5 @@
 import { ImageResponse } from "next/og";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { publicPngDataUrl } from "@/lib/public-file";
 
 export const alt =
   "KNX Club Jordan — smart buildings, open standard, one community";
@@ -8,10 +7,7 @@ export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
 export default async function Image() {
-  const logo = await readFile(
-    join(process.cwd(), "public", "KNX_logo.svg.png"),
-  );
-  const logoSrc = `data:image/png;base64,${logo.toString("base64")}`;
+  const logoSrc = await publicPngDataUrl("KNX_logo.svg.png");
 
   const tagline = "Smart buildings · open standard · one community";
 
