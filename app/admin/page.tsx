@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { isAdminAuthenticated } from "@/lib/admin-auth";
 import { ensureSchema, sql } from "@/lib/db";
 import { AdminShell } from "./AdminShell";
+import { CloudflareCopyPanel } from "./CloudflareCopyPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -79,6 +80,7 @@ export default async function AdminHome() {
           );
         })}
       </div>
+      <CloudflareCopyPanel />
     </AdminShell>
   );
 }

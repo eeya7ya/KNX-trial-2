@@ -93,6 +93,8 @@ R2 server-side, and the resulting public URL is filled into the field.
 
 ## Deploy to Cloudflare Workers
 
+Moving from Vercel, step by step: `docs/CLOUDFLARE.md`.
+
 The site is one Worker named `knx-jordan-club`, configured in
 `wrangler.jsonc`. The data does not live in the Worker: members,
 news and the rest stay in Neon, media stays in R2.

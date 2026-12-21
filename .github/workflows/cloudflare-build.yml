@@ -1,0 +1,46 @@
+name: Cloudflare build
+
+# Builds the site the way Cloudflare does (Next.js build + the OpenNext
+# Cloudflare adapter) and checks the Worker still fits Cloudflare's size
+# limit. Deploying is done by Cloudflare itself (Workers Builds, connected to
+# this repository) - see docs/CLOUDFLARE.md. Nothing here needs a secret.
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Use Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version-file: .node-version
+        cache: npm
+
+    - name: Install
+      run: npm ci
+
+    - name: Build for Cloudflare
+      run: npx opennextjs-cloudflare build
+      env:
+        NEXT_TELEMETRY_DISABLED: "1"
+
+    # A dry run bundles the Worker exactly as `deploy` would, without an
+    # account. The paid Workers plan allows 10 MB gzipped (free: 3 MB).
+    - name: Check Worker size
+      shell: bash
+      run: |
+        npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/worker" | tee "$RUNNER_TEMP/dry-run.log"
+        gzip_kib=$(grep -o 'gzip: [0-9.]*' "$RUNNER_TEMP/dry-run.log" | grep -o '[0-9.]*')
+        test -n "$gzip_kib"
+        echo "Worker size: ${gzip_kib} KiB gzipped (limit 10240 KiB)"
+        awk -v s="$gzip_kib" 'BEGIN { exit (s > 10240) }'
+      env:
+        WRANGLER_SEND_METRICS: "false"

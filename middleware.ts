@@ -12,8 +12,18 @@ export const config = {
   ],
 };
 
+// The bare domain redirects to www, as it always has. On Vercel that is a
+// domain setting and this never runs; on Cloudflare both names reach the
+// Worker, so the redirect is done here.
+const APEX_HOST = "knx-jordan-club.com";
+const WWW_ORIGIN = "https://www.knx-jordan-club.com";
+
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+
+  if (req.headers.get("host") === APEX_HOST) {
+    return NextResponse.redirect(new URL(pathname + req.nextUrl.search, WWW_ORIGIN), 308);
+  }
 
   const hasLocale = locales.some(
     (l) => pathname === `/${l}` || pathname.startsWith(`/${l}/`),
