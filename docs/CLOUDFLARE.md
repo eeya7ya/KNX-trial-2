@@ -17,11 +17,13 @@ how it is set up now and how to change it.
 
 ## How a change goes live
 
-Cloudflare Workers Builds watches this GitHub repository (trigger
-"Deploy production"). A push to the watched branch makes Cloudflare run:
+Cloudflare Workers Builds watches this GitHub repository:
 
-1. `npx opennextjs-cloudflare build`
-2. `npx opennextjs-cloudflare deploy`
+- A push to `main` goes live (trigger "Deploy production"): Cloudflare runs
+  `npx opennextjs-cloudflare build`, then `npx opennextjs-cloudflare deploy`.
+- A push to any other branch only uploads a preview version with its own test
+  link (trigger "Deploy non-production branches", `... upload`). The live site
+  does not change.
 
 You can see each build in the Cloudflare dashboard: Workers & Pages →
 `knx-jordan-club` → Deployments. Node 22 comes from `.node-version`.
