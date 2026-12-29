@@ -400,32 +400,93 @@ async function uploadWithProgress(
   });
   const presign = (await presignRes.json()) as {
     ok?: boolean;
+    mode?: "presign" | "chunked";
     uploadUrl?: string;
     publicUrl?: string;
+    key?: string;
+    uploadId?: string;
+    chunkBytes?: number;
     error?: string;
   };
-  if (!presignRes.ok || !presign.ok || !presign.uploadUrl || !presign.publicUrl) {
+  if (!presignRes.ok || !presign.ok || !presign.publicUrl) {
     throw new Error(presign.error || `Could not prepare upload (${presignRes.status})`);
   }
 
-  await new Promise<void>((resolve, reject) => {
+  if (presign.mode === "chunked") {
+    await uploadInChunks(file, presign.key!, presign.uploadId!, presign.chunkBytes!, onProgress);
+    return presign.publicUrl;
+  }
+  if (!presign.uploadUrl) throw new Error("Could not prepare upload");
+
+  await putWithProgress(presign.uploadUrl, file, contentType, (loaded) =>
+    onProgress(Math.round((loaded / file.size) * 100)),
+  );
+  onProgress(100);
+  return presign.publicUrl;
+}
+
+/** One PUT with upload progress; resolves with the response text. */
+function putWithProgress(
+  url: string,
+  body: Blob,
+  contentType: string | null,
+  onLoaded: (bytes: number) => void,
+): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("PUT", presign.uploadUrl!);
-    xhr.setRequestHeader("Content-Type", contentType);
+    xhr.open("PUT", url);
+    if (contentType) xhr.setRequestHeader("Content-Type", contentType);
     xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
+      if (e.lengthComputable) onLoaded(e.loaded);
     };
     xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        onProgress(100);
-        resolve();
-      } else {
-        reject(new Error(`Upload to R2 failed (${xhr.status})`));
-      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.responseText);
+      else reject(new Error(`Upload failed (${xhr.status})`));
     };
     xhr.onerror = () => reject(new Error("Network error during upload"));
-    xhr.send(file);
+    xhr.send(body);
   });
+}
 
-  return presign.publicUrl;
+/**
+ * On Cloudflare the file goes through the site in equal pieces (a Worker
+ * takes at most 100 MB per request), and R2 joins them back into one file.
+ */
+async function uploadInChunks(
+  file: File,
+  key: string,
+  uploadId: string,
+  chunkBytes: number,
+  onProgress: (pct: number) => void,
+): Promise<void> {
+  const base = `/api/admin/upload-part?key=${encodeURIComponent(key)}&uploadId=${encodeURIComponent(uploadId)}`;
+  const finish = (body: object) =>
+    fetch(base, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  const total = Math.max(file.size, 1);
+  const count = Math.max(1, Math.ceil(file.size / chunkBytes));
+  const parts: { partNumber: number; etag: string }[] = [];
+  try {
+    for (let i = 0; i < count; i++) {
+      const start = i * chunkBytes;
+      const chunk = file.slice(start, Math.min(start + chunkBytes, file.size));
+      const text = await putWithProgress(`${base}&part=${i + 1}`, chunk, null, (loaded) =>
+        onProgress(Math.min(99, Math.round(((start + loaded) / total) * 100))),
+      );
+      const res = JSON.parse(text) as { ok?: boolean; partNumber?: number; etag?: string; error?: string };
+      if (!res.ok || !res.etag) throw new Error(res.error || `Part ${i + 1} failed`);
+      parts.push({ partNumber: i + 1, etag: res.etag });
+    }
+    const done = await finish({ action: "complete", parts });
+    const result = (await done.json()) as { ok?: boolean; error?: string };
+    if (!done.ok || !result.ok) throw new Error(result.error || "Could not finish the upload");
+    onProgress(100);
+  } catch (err) {
+    await finish({ action: "abort" }).catch(() => {});
+    throw err;
+  }
 }

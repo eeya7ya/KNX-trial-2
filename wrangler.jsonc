@@ -16,10 +16,20 @@
     }
   ],
   "observability": { "enabled": true },
-  // Plain settings. Secrets (DATABASE_URL, ADMIN_PASSWORD, RESEND_API_KEY,
-  // R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, ...) are stored with
+  // Media (photos, videos): the existing "knx" bucket, used directly by the
+  // site, so it needs no R2 keys (lib/r2.ts).
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "knx"
+    }
+  ],
+  // Plain, public settings. Secrets (DATABASE_URL, ADMIN_PASSWORD,
+  // ADMIN_EMAIL, RESEND_API_KEY) are stored on the Worker with
   // `wrangler secret put`, never in this file.
   "vars": {
-    "NEXT_PUBLIC_SITE_URL": "https://knx-jordan-club.com"
+    "NEXT_PUBLIC_SITE_URL": "https://knx-jordan-club.com",
+    "R2_PUBLIC_BASE_URL": "https://pub-d1721dea215f489998516de128eb172b.r2.dev",
+    "RESEND_FROM": "KNX Club Jordan <hello@support.knx-jordan-club.com>"
   }
 }

@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 import { isAdminAuthenticated } from "@/lib/admin-auth";
-import { getPresignedUploadUrl, r2ConfigError, type UploadKind } from "@/lib/r2";
+import {
+  browserUploadMode,
+  CHUNK_BYTES,
+  getPresignedUploadUrl,
+  r2ConfigError,
+  startChunkedUpload,
+  type UploadKind,
+} from "@/lib/r2";
 
 export const runtime = "nodejs";
 
@@ -36,15 +43,22 @@ export async function POST(req: Request) {
   const kind = pickKind(payload.kind, contentType);
 
   try {
+    // On Cloudflare (bucket binding, no keys) the browser sends the file to
+    // /api/admin/upload-part in CHUNK_BYTES pieces; elsewhere it PUTs straight
+    // to R2 with a presigned URL.
+    if (browserUploadMode() === "chunked") {
+      const { key, uploadId, publicUrl } = await startChunkedUpload({ kind, filename, contentType });
+      return NextResponse.json({ ok: true, mode: "chunked", key, uploadId, publicUrl, chunkBytes: CHUNK_BYTES });
+    }
     const { uploadUrl, publicUrl, key } = await getPresignedUploadUrl({
       kind,
       filename,
       contentType,
     });
-    return NextResponse.json({ ok: true, uploadUrl, publicUrl, key });
+    return NextResponse.json({ ok: true, mode: "presign", uploadUrl, publicUrl, key });
   } catch (err) {
-    console.error("R2 presign failed", err);
-    const message = err instanceof Error ? err.message : "Failed to sign upload URL";
+    console.error("R2 upload start failed", err);
+    const message = err instanceof Error ? err.message : "Failed to prepare the upload";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }
